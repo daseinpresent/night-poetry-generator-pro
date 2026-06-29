@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>夜景圖文詩集產生器 (終極全能版)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Noto Serif 字體增添文藝感 -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;700&display=swap" rel="stylesheet">
+    <!-- 引入 heic2any 用於處理蘋果 HEIC 照片 -->
+    <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+    
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f3f4f6;
+        }
+        .canvas-container {
+            width: 100%;
+            height: 100%;
+            max-height: 75vh;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #e5e7eb;
+            border-radius: 0.5rem;
+            border: 2px dashed #9ca3af;
+            position: relative;
+        }
+        canvas {
+            display: none;
+        }
+        #previewImage {
+            max-width: 100%;
+            max-height: 100%;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            display: none;
+            -webkit-touch-callout: default; /* 允許 iOS 長按儲存 */
+        }
+        /* Loading 遮罩層 */
+        #loadingOverlay {
+            display: none;
+            position: absolute;
+            inset: 0;
+            background: rgba(255, 255, 255, 0.8);
+            z-index: 10;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        /* 自定義滾動條 */
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 3px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+    </style>
+</head>
+<body class="min-h-screen p-2 md:p-6 bg-gray-100">
+
+    <div class="max-w-7xl mx-auto bg-white rounded-xl shadow-lg overflow-hidden flex flex-col md:flex-row h-[95vh]">
+        
+        <!-- 左側控制面板 (可滾動) -->
+        <div class="w-full md:w-2/5 lg:w-1/3 flex flex-col border-r border-gray-200 h-full">
+            <div class="p-4 bg-blue-900 text-white text-center flex-shrink-0">
+                <h1 class="text-xl font-bold tracking-wider">圖文詩集產生器</h1>
+                <p class="text-blue-200 mt-1 text-xs">支援 JPG/PNG/HEIC，長按圖片即可儲存</p>
+            </div>
+
+            <div class="p-4 overflow-y-auto custom-scroll flex-grow space-y-5">
+                
+                <!-- 1. 上傳圖片 -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1 flex justify-between">
+                        <span>1. 上傳照片</span>
+                        <span class="text-xs text-blue-500 font-normal">支援 HEIC 格式</span>
+                    </label>
+                    <label for="imageUpload" class="cursor-pointer flex flex-col justify-center items-center px-4 py-3 bg-gray-50 border-2 border-gray-300 border-dashed rounded-lg shadow-sm hover:bg-blue-50 hover:border-blue-400 transition-all">
+                        <svg class="w-6 h-6 text-blue-500 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+                        <span class="text-sm text-gray-600 font-medium text-center" id="fileNameHtml">點擊選擇照片<br><span class="text-xs text-gray-400">推薦直立風景/夜景圖</span></span>
+                        <input id="imageUpload" type="file" accept="image/*, .heic, .heif" class="sr-only">
+                    </label>
+                </div>
+
+                <!-- 2. 預設文案庫 -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">2. 選擇專屬文案庫</label>
+                    <select id="templateSelect" class="block w-full pl-3 pr-8 py-2 text-sm border-gray-300 focus:outline-none focus:ring-blue-500 focus:border-blue-500 rounded-md border bg-white shadow-sm">
+                        <!-- 選項由 JS 產生 -->
+                    </select>
+                </div>
+
+                <!-- 3. 自定義編輯區 -->
+                <div class="bg-gray-50 p-3 rounded-lg border border-gray-200">
+                    <label class="block text-sm font-bold text-gray-800 mb-2 flex items-center">
+                        <svg class="w-4 h-4 mr-1 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg>
+                        3. 文字自定義
+                    </label>
+                    
+                    <div class="space-y-3">
+                        <div>
+                            <span class="text-xs text-gray-500 mb-1 block">錯落主標題 (5個字詞)</span>
+                            <div class="grid grid-cols-5 gap-1">
+                                <input type="text" id="w0" class="w-full text-center text-xs p-1.5 border border-gray-300 rounded">
+                                <input type="text" id="w1" class="w-full text-center text-xs p-1.5 border border-gray-300 rounded">
+                                <input type="text" id="w2" class="w-full text-center text-xs p-1.5 border border-gray-300 rounded">
+                                <input type="text" id="w3" class="w-full text-center text-xs p-1.5 border border-gray-300 rounded">
+                                <input type="text" id="w4" class="w-full text-center text-xs p-1.5 border border-gray-300 rounded">
+                            </div>
+                        </div>
+                        <div>
+                            <span class="text-xs text-gray-500 mb-1 block">英文副標 (2行)</span>
+                            <div class="grid grid-cols-2 gap-1">
+                                <input type="text" id="e0" class="w-full text-xs p-1.5 border border-gray-300 rounded">
+                                <input type="text" id="e1" class="w-full text-xs p-1.5 border border-gray-300 rounded">
+                            </div>
+                        </div>
+                        <div>
+                            <span class="text-xs text-gray-500 mb-1 block">左下角詩句/引言 (2行)</span>
+                            <div class="space-y-1">
+                                <input type="text" id="q0" class="w-full text-xs p-1.5 border border-gray-300 rounded">
+                                <input type="text" id="q1" class="w-full text-xs p-1.5 border border-gray-300 rounded">
+                            </div>
+                        </div>
+                        <div>
+                            <span class="text-xs text-gray-500 mb-1 block">底部專屬浮水印</span>
+                            <input type="text" id="watermark" value="DASEINPRESENT" class="w-full text-center text-xs p-1.5 border border-gray-300 rounded uppercase">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. 參數微調 -->
+                <div class="bg-gray-50 p-3 rounded-lg border border-gray-200">
+                    <label class="block text-sm font-bold text-gray-800 mb-2 flex items-center">
+                        <svg class="w-4 h-4 mr-1 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
+                        4. 排版與透明度微調
+                    </label>
+                    <div class="space-y-3">
+                        <div>
+                            <div class="flex justify-between text-xs text-gray-500 mb-1">
+                                <span>字體整體大小</span>
+                                <span id="sizeVal">100%</span>
+                            </div>
+                            <input type="range" id="sizeSlider" min="50" max="150" value="100" class="w-full">
+                        </div>
+                        <!-- 主標題 X Y 控制 -->
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <div class="flex justify-between text-xs text-gray-500 mb-1">
+                                    <span>主標題上下</span>
+                                    <span id="titleYVal">15%</span>
+                                </div>
+                                <input type="range" id="titleYSlider" min="5" max="80" value="15" class="w-full">
+                            </div>
+                            <div>
+                                <div class="flex justify-between text-xs text-gray-500 mb-1">
+                                    <span>主標題左右</span>
+                                    <span id="titleXVal">10%</span>
+                                </div>
+                                <input type="range" id="titleXSlider" min="0" max="80" value="10" class="w-full">
+                            </div>
+                        </div>
+                        <!-- 引言 X Y 控制 -->
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <div class="flex justify-between text-xs text-gray-500 mb-1">
+                                    <span>引言上下</span>
+                                    <span id="quoteYVal">78%</span>
+                                </div>
+                                <input type="range" id="quoteYSlider" min="10" max="95" value="78" class="w-full">
+                            </div>
+                            <div>
+                                <div class="flex justify-between text-xs text-gray-500 mb-1">
+                                    <span>引言左右</span>
+                                    <span id="quoteXVal">10%</span>
+                                </div>
+                                <input type="range" id="quoteXSlider" min="0" max="80" value="10" class="w-full">
+                            </div>
+                        </div>
+                        <!-- 透明度控制 -->
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <div class="flex justify-between text-xs text-gray-500 mb-1">
+                                    <span>主文字透明度</span>
+                                    <span id="opacityVal">100%</span>
+                                </div>
+                                <input type="range" id="opacitySlider" min="10" max="100" value="100" class="w-full">
+                            </div>
+                            <div>
+                                <div class="flex justify-between text-xs text-gray-500 mb-1">
+                                    <span>浮水印透明度</span>
+                                    <span id="wmOpacityVal">60%</span>
+                                </div>
+                                <input type="range" id="wmOpacitySlider" min="0" max="100" value="60" class="w-full">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- 右側預覽 -->
+        <div class="w-full md:w-3/5 lg:w-2/3 flex flex-col p-4 bg-gray-200 relative h-full">
+            <div class="flex justify-between items-center mb-2 flex-shrink-0">
+                <label class="block text-sm md:text-base font-bold text-gray-800">🖼️ 排版結果 <span class="font-normal text-xs md:text-sm text-gray-500">(請在圖片上長按以儲存)</span></label>
+                <button id="downloadBtn" class="hidden md:block px-3 py-1 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 disabled:opacity-50" disabled>下載圖片</button>
+            </div>
+            
+            <div class="canvas-container flex-grow h-full" id="canvasWrapper">
+                <div id="loadingOverlay">
+                    <div class="loader mb-3"></div>
+                    <p class="text-gray-600 font-medium text-sm" id="loadingText">處理照片中，請稍候...</p>
+                </div>
+                <div id="emptyState" class="absolute inset-0 flex flex-col items-center justify-center text-gray-400 pointer-events-none">
+                    <svg class="w-16 h-16 mb-4 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                    <p>尚未上傳照片</p>
+                </div>
+                <canvas id="posterCanvas"></canvas>
+                <img id="previewImage" alt="請長按保存" />
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 元素選取
+        const imageUpload = document.getElementById('imageUpload');
+        const templateSelect = document.getElementById('templateSelect');
+        const canvas = document.getElementById('posterCanvas');
+        const previewImage = document.getElementById('previewImage');
+        const ctx = canvas.getContext('2d');
+        const fileNameDisplay = document.getElementById('fileNameHtml');
+        const emptyState = document.getElementById('emptyState');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const defaultFileNameHtml = `點擊選擇照片<br><span class="text-xs text-gray-400">推薦直立風景/夜景圖</span>`;
+
+        // 輸入框與滑桿元素
+        const inputs = {
+            w: [document.getElementById('w0'), document.getElementById('w1'), document.getElementById('w2'), document.getElementById('w3'), document.getElementById('w4')],
+            e: [document.getElementById('e0'), document.getElementById('e1')],
+            q: [document.getElementById('q0'), document.getElementById('q1')],
+            wm: document.getElementById('watermark')
+        };
+
+        const sliders = {
+            size: document.getElementById('sizeSlider'),
+            titleY: document.getElementById('titleYSlider'),
+            titleX: document.getElementById('titleXSlider'),
+            quoteY: document.getElementById('quoteYSlider'),
+            quoteX: document.getElementById('quoteXSlider'),
+            opacity: document.getElementById('opacitySlider'),
+            wmOpacity: document.getElementById('wmOpacitySlider')
+        };
+
+        let currentImage = null;
+
+        // 15款專屬文案庫 (包含香港特色與經典)
+        const textOptions = [
+            { name: "【經典】你比夏天更夏天", w: ['你', '比', '夏天', '更', '夏天'], e: ['You are', 'summer'], q: ['“ 六月，你和夏天來了，', '大雨如注 ”'] },
+            { name: "【浪漫晚風】你比晚風更溫柔", w: ['你', '比', '晚風', '更', '溫柔'], e: ['You are', 'gentle breeze'], q: ['“ 入夜，維港的燈火亮了，', '晚風和你，都剛剛好 ”'] },
+            { name: "【城市星光】夜比繁華更浪漫", w: ['夜', '比', '繁華', '更', '浪漫'], e: ['City of', 'stars'], q: ['“ 吹過維多利亞港的風，', '帶著一萬種心動的可能 ”'] },
+            { name: "【文藝電影】星落在維港的眼裡", w: ['星', '落在', '維港', '的', '眼裡'], e: ['Hong Kong', 'nightfall'], q: ['“ 城市入夜，海浪輕搖，', '所有的故事都在此刻靠岸 ”'] },
+            { name: "【賽博龐克】霓虹掩蓋了星光", w: ['霓', '虹', '掩蓋', '了', '星光'], e: ['Cyberpunk', 'dreams'], q: ['“ 迷失在尖沙咀的街頭，', '每一盞霓虹都是未完的夢 ”'] },
+            { name: "【天星小輪】海風吻過了維港", w: ['海', '風', '吻過', '了', '維港'], e: ['Victoria', 'harbour'], q: ['“ 乘著搖晃的天星小輪，', '把心事都揉碎在夜色裡 ”'] },
+            { name: "【復古冰室】歲月留給了冰室", w: ['歲', '月', '留給', '了', '冰室'], e: ['Vintage', 'memories'], q: ['“ 點一杯紅豆冰，', '看窗外叮叮車緩慢駛過舊時光 ”'] },
+            { name: "【深夜漫遊】孤獨遇見了繁華", w: ['孤', '獨', '遇見', '了', '繁華'], e: ['Midnight', 'wanderer'], q: ['“ 越是擁擠的街道，', '越適合一個人漫無目的地遊蕩 ”'] },
+            { name: "【太平山頂】燈火點亮了歸途", w: ['燈', '火', '點亮', '了', '歸途'], e: ['City', 'lights'], q: ['“ 從太平山頂俯瞰，', '整座城市的燈火為你一人閃爍 ”'] },
+            { name: "【中環日落】晚霞醉倒在中環", w: ['晚', '霞', '醉倒', '在', '中環'], e: ['Sunset', 'lover'], q: ['“ 左手是中環的行色匆匆，', '右手是西環的日落餘暉 ”'] },
+            { name: "【鐘樓記憶】鐘聲迴盪在尖東", w: ['鐘', '聲', '迴盪', '在', '尖東'], e: ['Time', 'echoes'], q: ['“ 鐘樓的聲音穿透海風，', '訴說著這座城市的過往 ”'] },
+            { name: "【遊船時光】煙火散落在海面", w: ['煙', '火', '散落', '在', '海面'], e: ['Ocean', 'breeze'], q: ['“ 閃爍的遊船劃破夜空，', '帶走了一整天的疲憊 ”'] },
+            { name: "【不夜之城】城市偷走了睡意", w: ['城', '市', '偷走', '了', '睡意'], e: ['Sleepless', 'town'], q: ['“ 霓虹燈不肯熄滅，', '陪著每一個不想睡的靈魂 ”'] },
+            { name: "【叮叮車】叮叮載走了時光", w: ['叮', '叮', '載走', '了', '時光'], e: ['Ding ding', 'tram'], q: ['“ 聽著軌道摩擦的聲音，', '彷彿回到了那個黃金年代 ”'] },
+            { name: "【隨心所欲】(自定義模板)", w: ['填', '寫', '專屬', '的', '文字'], e: ['Custom', 'English'], q: ['“ 在這裡寫下第一句，', '在這裡寫下第二句 ”'] }
+        ];
+
+        // 初始化選單
+        textOptions.forEach((opt, index) => {
+            const optionEl = document.createElement('option');
+            optionEl.value = index;
+            optionEl.textContent = opt.name;
+            templateSelect.appendChild(optionEl);
+        });
+
+        // 載入模板資料
+        function loadTemplateToInputs(index) {
+            const tmpl = textOptions[index];
+            for(let i=0; i<5; i++) inputs.w[i].value = tmpl.w[i];
+            for(let i=0; i<2; i++) inputs.e[i].value = tmpl.e[i];
+            for(let i=0; i<2; i++) inputs.q[i].value = tmpl.q[i];
+            drawCanvas();
+        }
+
+        templateSelect.addEventListener('change', (e) => loadTemplateToInputs(e.target.value));
+
+        // 監聽文字輸入
+        [...inputs.w, ...inputs.e, ...inputs.q, inputs.wm].forEach(input => {
+            input.addEventListener('input', drawCanvas);
+        });
+
+        // 監聽滑桿變化
+        Object.values(sliders).forEach(slider => {
+            slider.addEventListener('input', function() {
+                if (this.id === 'sizeSlider') document.getElementById('sizeVal').innerText = this.value + '%';
+                if (this.id === 'titleYSlider') document.getElementById('titleYVal').innerText = this.value + '%';
+                if (this.id === 'titleXSlider') document.getElementById('titleXVal').innerText = this.value + '%';
+                if (this.id === 'quoteYSlider') document.getElementById('quoteYVal').innerText = this.value + '%';
+                if (this.id === 'quoteXSlider') document.getElementById('quoteXVal').innerText = this.value + '%';
+                if (this.id === 'opacitySlider') document.getElementById('opacityVal').innerText = this.value + '%';
+                if (this.id === 'wmOpacitySlider') document.getElementById('wmOpacityVal').innerText = this.value + '%';
+                drawCanvas();
+            });
+        });
+
+        loadTemplateToInputs(0);
+
+        imageUpload.addEventListener('change', async function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            fileNameDisplay.innerHTML = defaultFileNameHtml;
+            emptyState.style.display = 'flex';
+            previewImage.style.display = 'none';
+            downloadBtn.disabled = true;
+
+            let displayName = file.name;
+            if(displayName.length > 15) displayName = displayName.substring(0, 15) + '...';
+            
+            loadingOverlay.style.display = 'flex';
+            document.getElementById('loadingText').textContent = "處理照片中，請稍候...";
+
+            try {
+                let objectUrl = "";
+                if (file.name.toLowerCase().endsWith('.heic') || file.type === 'image/heic') {
+                    document.getElementById('loadingText').textContent = "正在解碼 HEIC 格式...";
+                    try {
+                        const conversionResult = await heic2any({
+                            blob: file,
+                            toType: "image/jpeg",
+                            quality: 0.8
+                        });
+                        const blobToUse = Array.isArray(conversionResult) ? conversionResult[0] : conversionResult;
+                        objectUrl = URL.createObjectURL(blobToUse);
+                    } catch (heicError) {
+                        throw new Error("抱歉，瀏覽器無法解碼此特定的 HEIC 檔案格式。請嘗試將照片轉為 JPG 後再上傳。");
+                    }
+                } else {
+                    objectUrl = URL.createObjectURL(file);
+                }
+
+                const img = new Image();
+                img.onload = function() {
+                    currentImage = img;
+                    fileNameDisplay.innerHTML = `<span class="text-blue-600 font-bold">已選擇: ${displayName}</span>`;
+                    emptyState.style.display = 'none';
+                    document.getElementById('canvasWrapper').style.border = 'none';
+                    downloadBtn.disabled = false;
+                    loadingOverlay.style.display = 'none';
+                    drawCanvas();
+                    URL.revokeObjectURL(objectUrl);
+                }
+                img.onerror = function() {
+                    alert("圖片載入失敗，請確認檔案格式。");
+                    loadingOverlay.style.display = 'none';
+                }
+                img.src = objectUrl;
+
+            } catch (error) {
+                alert(error.message || "處理照片時發生錯誤。");
+                loadingOverlay.style.display = 'none';
+            }
+        });
+
+        // 輔助繪製字距的函數 (支援描邊設定)
+        function drawSpacedText(ctx, text, x, y, letterSpacing, useStroke = false) {
+            let currentX = x;
+            for (let i = 0; i < text.length; i++) {
+                if (useStroke) {
+                    ctx.strokeText(text[i], currentX, y); // 畫邊框
+                }
+                ctx.fillText(text[i], currentX, y);       // 畫文字本身
+                currentX += ctx.measureText(text[i]).width + letterSpacing;
+            }
+            return currentX;
+        }
+
+        function drawCanvas() {
+            if (!currentImage) return;
+
+            const MAX_DIMENSION = 2400;
+            let width = currentImage.width;
+            let height = currentImage.height;
+
+            if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
+                const ratio = Math.min(MAX_DIMENSION / width, MAX_DIMENSION / height);
+                width = width * ratio;
+                height = height * ratio;
+            }
+
+            canvas.width = width;
+            canvas.height = height;
+
+            // 畫底圖
+            ctx.drawImage(currentImage, 0, 0, width, height);
+
+            // 獲取滑桿參數
+            const sizeScale = sliders.size.value / 100;
+            const titleYPercent = sliders.titleY.value / 100;
+            const titleXPercent = sliders.titleX.value / 100;
+            const quoteYPercent = sliders.quoteY.value / 100;
+            const quoteXPercent = sliders.quoteX.value / 100;
+            const opacityPercent = sliders.opacity.value / 100;
+            const wmOpacityPercent = sliders.wmOpacity.value / 100;
+
+            const baseFontSize = Math.min(width, height) * 0.12 * sizeScale; 
+            const fontFamilySerif = '"Noto Serif TC", "PMingLiU", "MingLiU", serif';
+            const fontFamilySans = 'Helvetica, Arial, sans-serif';
+            
+            // 主文字樣式 (純白 + 陰影)
+            ctx.shadowColor = `rgba(0, 0, 0, ${0.5 * opacityPercent})`;
+            ctx.shadowBlur = width * 0.015;
+            ctx.shadowOffsetX = width * 0.002;
+            ctx.shadowOffsetY = width * 0.002;
+            ctx.fillStyle = `rgba(248, 250, 252, ${opacityPercent})`; 
+            ctx.textBaseline = 'top';
+
+            // 1. 繪製錯落主標題
+            const words = inputs.w.map(input => input.value);
+            const staggerStyles = [
+                { scale: 1.6, yOffset: 0 },
+                { scale: 0.9, yOffset: 0.08 },
+                { scale: 1.4, yOffset: 0.04 },
+                { scale: 0.9, yOffset: 0.10 },
+                { scale: 1.4, yOffset: 0.06 }
+            ];
+
+            let currentX = width * titleXPercent;
+            let baseY = height * titleYPercent; 
+
+            words.forEach((word, index) => {
+                if(!word) return;
+                let style = staggerStyles[index];
+                let fontSize = style.scale * baseFontSize;
+                ctx.font = `${fontSize}px ${fontFamilySerif}`;
+                let y = baseY + (style.yOffset * height * sizeScale);
+                let letterSpacing = width * 0.008;
+                let nextX = drawSpacedText(ctx, word, currentX, y, letterSpacing);
+                currentX = nextX + (width * 0.03 * sizeScale); 
+            });
+
+            // 2. 繪製英文副標
+            let enBaseY = baseY + (height * 0.20 * sizeScale);
+            ctx.font = `300 ${0.5 * baseFontSize}px ${fontFamilySans}`;
+            if(inputs.e[0].value) drawSpacedText(ctx, inputs.e[0].value, width * titleXPercent, enBaseY, width * 0.01);
+            if(inputs.e[1].value) drawSpacedText(ctx, inputs.e[1].value, width * (titleXPercent + 0.20), enBaseY + (height * 0.05 * sizeScale), width * 0.01);
+
+            // 3. 繪製引言
+            let quoteBaseY = height * quoteYPercent;
+            let quoteBaseX = width * quoteXPercent;
+            ctx.font = `${0.45 * baseFontSize}px ${fontFamilySerif}`;
+            if(inputs.q[0].value) drawSpacedText(ctx, inputs.q[0].value, quoteBaseX, quoteBaseY, width * 0.005);
+            if(inputs.q[1].value) drawSpacedText(ctx, inputs.q[1].value, quoteBaseX, quoteBaseY + (height * 0.06 * sizeScale), width * 0.005);
+
+            // 4. 繪製浮水印 (粗體 + 邊框 + 獨立透明度)
+            ctx.textBaseline = 'bottom';
+            const wmText = inputs.wm.value;
+            if(wmText) {
+                // 清除之前的陰影，改用描邊來凸顯文字
+                ctx.shadowColor = 'transparent'; 
+                ctx.shadowBlur = 0;
+                
+                // 設定為粗體字 (700) 或更粗 (800)
+                ctx.font = `800 ${0.30 * (Math.min(width, height) * 0.12)}px ${fontFamilySans}`; 
+                
+                // 設定浮水印專屬顏色與透明度
+                ctx.fillStyle = `rgba(255, 255, 255, ${wmOpacityPercent})`; // 內部白色
+                ctx.strokeStyle = `rgba(0, 0, 0, ${wmOpacityPercent * 0.6})`; // 外部深色描邊
+                ctx.lineWidth = Math.min(width, height) * 0.002; // 邊線粗細
+
+                let wmWidth = ctx.measureText(wmText).width + (wmText.length * width * 0.02);
+                let startX = (width - wmWidth) / 2;
+                let wmY = height * 0.96;
+                
+                // 使用 drawSpacedText 並開啟 useStroke=true 畫出帶邊框的字體
+                drawSpacedText(ctx, wmText, startX, wmY, width * 0.02, true);
+            }
+
+            // 輸出為 img (品質 0.95)
+            previewImage.src = canvas.toDataURL('image/jpeg', 0.95);
+            previewImage.style.display = 'block';
+        }
+
+        downloadBtn.addEventListener('click', function() {
+            if (!currentImage) return;
+            const link = document.createElement('a');
+            link.download = 'My_Poetry_Poster.jpg';
+            link.href = previewImage.src;
+            link.click();
+        });
+    </script>
+</body>
+</html>
